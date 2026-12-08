@@ -18,6 +18,8 @@ O que o script faz:
   5. Salva resultado_real.png, resultado_dropout.png e metricas_dropout.csv.
 """
 import argparse
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -252,10 +254,22 @@ def main():
     ap.add_argument("--noshow", action="store_true")
     args = ap.parse_args()
 
-    loc = pd.read_csv(f"{args.pasta}/Location.csv")
-    gyr = pd.read_csv(f"{args.pasta}/Gyroscope.csv")
-    acc = pd.read_csv(f"{args.pasta}/Accelerometer.csv")
-    loc = loc.dropna(subset=["latitude", "longitude", "speed", "bearing"]).sort_values("seconds_elapsed")
+    def read_sensor_csv(name):
+        path = Path(args.pasta) / f"{name}.csv"
+        if not path.exists():
+            path = Path(f"{path}.gz")
+        return pd.read_csv(path)
+
+    loc = read_sensor_csv("Location")
+    gyr = read_sensor_csv("Gyroscope")
+    acc = read_sensor_csv("Accelerometer")
+    if {"x_m", "y_m"}.issubset(loc.columns):
+        position_columns = ["x_m", "y_m"]
+    elif {"latitude", "longitude"}.issubset(loc.columns):
+        position_columns = ["latitude", "longitude"]
+    else:
+        raise ValueError("Location.csv precisa conter x_m/y_m ou latitude/longitude.")
+    loc = loc.dropna(subset=[*position_columns, "speed", "bearing"]).sort_values("seconds_elapsed")
     loc = loc.drop_duplicates("seconds_elapsed")
     gyr = gyr.sort_values("seconds_elapsed")
     acc = acc.sort_values("seconds_elapsed")
@@ -280,9 +294,12 @@ def main():
     tg = seg["seconds_elapsed"].to_numpy()
     print(f"\nTrecho: {tg[0]:.0f} s a {tg[-1]:.0f} s ({tg[-1]-tg[0]:.0f} s, {len(tg)} pontos de GPS)")
 
-    lat0, lon0 = seg["latitude"].iloc[0], seg["longitude"].iloc[0]
-    px = np.radians(seg["longitude"].to_numpy() - lon0) * R_T * np.cos(np.radians(lat0))
-    py = np.radians(seg["latitude"].to_numpy() - lat0) * R_T
+    if {"x_m", "y_m"}.issubset(seg.columns):
+        px, py = seg["x_m"].to_numpy(), seg["y_m"].to_numpy()
+    else:
+        lat0, lon0 = seg["latitude"].iloc[0], seg["longitude"].iloc[0]
+        px = np.radians(seg["longitude"].to_numpy() - lon0) * R_T * np.cos(np.radians(lat0))
+        py = np.radians(seg["latitude"].to_numpy() - lat0) * R_T
     speed = seg["speed"].to_numpy()
     gps = np.c_[px, py, speed]
     bearing = seg["bearing"].to_numpy()

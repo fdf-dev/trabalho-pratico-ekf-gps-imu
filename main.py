@@ -16,6 +16,8 @@ Uso:
 Opções úteis: --dropout 40 70 (simula perda de GPS entre 40 s e 70 s)
 """
 import argparse
+from pathlib import Path
+
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -79,16 +81,27 @@ def make_synthetic(T=120.0, dt=0.02, gps_dt=1.0, seed=0):
 
 # ----------------------------------------------------------- Dados reais
 def load_sensor_logger(folder):
-    """Lê Location.csv, Gyroscope.csv e Accelerometer.csv exportados pelo Sensor Logger.
-    ATENÇÃO: confira os nomes das colunas no seu export e ajuste se necessário."""
+    """Lê CSVs do Sensor Logger ou a versão pública com coordenadas relativas."""
     import pandas as pd
-    loc = pd.read_csv(f"{folder}/Location.csv")
-    gyr = pd.read_csv(f"{folder}/Gyroscope.csv")
-    acc = pd.read_csv(f"{folder}/Accelerometer.csv")
-    lat0, lon0 = loc["latitude"].iloc[0], loc["longitude"].iloc[0]
-    R = 6378137.0
-    px = np.radians(loc["longitude"] - lon0) * R * np.cos(np.radians(lat0))
-    py = np.radians(loc["latitude"] - lat0) * R
+
+    def read_sensor_csv(name):
+        path = Path(folder) / f"{name}.csv"
+        if not path.exists():
+            path = Path(f"{path}.gz")
+        return pd.read_csv(path)
+
+    loc = read_sensor_csv("Location")
+    gyr = read_sensor_csv("Gyroscope")
+    acc = read_sensor_csv("Accelerometer")
+    if {"x_m", "y_m"}.issubset(loc.columns):
+        px, py = loc["x_m"].to_numpy(), loc["y_m"].to_numpy()
+    elif {"latitude", "longitude"}.issubset(loc.columns):
+        lat0, lon0 = loc["latitude"].iloc[0], loc["longitude"].iloc[0]
+        R = 6378137.0
+        px = np.radians(loc["longitude"] - lon0) * R * np.cos(np.radians(lat0))
+        py = np.radians(loc["latitude"] - lat0) * R
+    else:
+        raise ValueError("Location.csv precisa conter x_m/y_m ou latitude/longitude.")
     gps = np.c_[px, py, loc["speed"]]
     t_gps = loc["seconds_elapsed"].to_numpy()
     # eixo z do giro = yaw com o celular deitado; ajuste conforme a fixação no veículo
